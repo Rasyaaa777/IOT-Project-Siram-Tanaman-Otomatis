@@ -30,8 +30,8 @@ Adafruit_SSD1306 oled(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ================= KREDENSIAL WIFI =================
 char auth[] = BLYNK_AUTH_TOKEN;
-char ssid[] = "punya saya";
-char pass[] = "12345678";
+char ssid[] = "rumah";
+char pass[] = "satutambah1";
 
 // ================= KONFIGURASI WAKTU NTP (WIB = GMT+7) =================
 const char* ntpServer = "pool.ntp.org";
@@ -39,8 +39,8 @@ const long  gmtOffset_sec = 7 * 3600;     // UTC +7 (WIB)
 const int   daylightOffset_sec = 0;
 
 // ================= KONFIGURASI PIN =================
-const int relay = 7;         // Relay Pompa di GPIO7
-const int soilmoisture = 2;  // AOut Sensor Tanah di GPIO2
+const int relay = 6;         // Relay Pompa di GPIO7
+const int soilmoisture = 4;  // AOut Sensor Tanah di GPIO2
 
 // ================= VARIABEL SISTEM =================
 BlynkTimer timer;
@@ -55,13 +55,15 @@ const int JADWAL_SORE_JAM = 17;     // 17:00 Sore
 const int DURASI_SIRAM_DETIK = 10;   // Durasi menyiram sesuai jadwal (detik)
 
 // ================= KONTROL RELAY =================
-// Catatan: Modul relay umumnya Active LOW (LOW = ON, HIGH = OFF)
+// Menggunakan mode Open-Drain (OUTPUT+LOW untuk NYALA, INPUT/High-Z untuk MATI)
+// agar relay 5V Active LOW tidak ikut terpicu oleh tegangan 3.3V ESP32 saat mati
 void setPump(bool state) {
   isPumping = state;
   if (state) {
-    digitalWrite(relay, LOW);  // Pompa NYALA
+    pinMode(relay, OUTPUT);
+    digitalWrite(relay, LOW);  // Pompa NYALA (sambung ke GND)
   } else {
-    digitalWrite(relay, HIGH); // Pompa MATI
+    pinMode(relay, INPUT);     // Pompa MATI (putus jalur, seperti kabel dicabut)
   }
   
   // Update indikator LED di aplikasi Blynk
@@ -103,6 +105,13 @@ void processSystem() {
   float soil = analogRead(soilmoisture);
   persen = (soil / 4095.0) * 100.0;
 
+  // Tampilkan nilai sensor ke Serial Monitor
+  Serial.print("ADC Tanah: ");
+  Serial.print(soil);
+  Serial.print(" | Persen: ");
+  Serial.print(persen);
+  Serial.println("%");
+
   // Kirim data ke Blynk
   Blynk.virtualWrite(V3, soil);
   Blynk.virtualWrite(V7, persen);
@@ -129,8 +138,8 @@ void processSystem() {
     if (isScheduleTime && currentSec < DURASI_SIRAM_DETIK) {
       setPump(true);
     } 
-    // B. Cek Sensor Kelembapan Tanah (Jika tanah kering > 50%)
-    else if (persen > 50.0) {
+    // B. Cek Sensor Kelembapan Tanah (Jika tanah kering < 50%)
+    else if (persen < 50.0) {
       setPump(true);
     } 
     // C. Jika tanah cukup lembap dan bukan waktu jadwal
@@ -172,7 +181,7 @@ void processSystem() {
   // Baris 1 Zona Biru: Status Tanah & Persentase
   oled.setCursor(2, 20);
   oled.print("Tanah: ");
-  if (persen > 50.0) {
+  if (persen < 50.0) {
     oled.print("KERING (");
   } else {
     oled.print("LEMBAP (");
@@ -207,8 +216,7 @@ void processSystem() {
 void setup() {
   Serial.begin(115200);
 
-  // Setup Relay
-  pinMode(relay, OUTPUT);
+  // Setup Relay (mulai dalam kondisi mati / High-Z)
   setPump(false); // Pastikan pompa mati saat awal menyala
 
   // Inisialisasi I2C ESP32-C3 Super Mini (SDA=8, SCL=9)
