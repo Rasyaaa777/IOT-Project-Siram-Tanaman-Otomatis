@@ -8,7 +8,7 @@
 // 5. Jadwal Otomatis Internet: 07:00 Pagi & 17:00 Sore
 
 #define BLYNK_TEMPLATE_ID "TMPL6BgWagWjB"
-#define BLYNK_TEMPLATE_NAME "Quickstart Template"
+#define BLYNK_TEMPLATE_NAME ""
 #define BLYNK_AUTH_TOKEN "7yYsPh7ayIHAAdw6PCBOwXwMRQyvv711"
 
 #define BLYNK_PRINT Serial
@@ -30,8 +30,8 @@ Adafruit_SSD1306 oled(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ================= KREDENSIAL WIFI =================
 char auth[] = BLYNK_AUTH_TOKEN;
-char ssid[] = "rumah";
-char pass[] = "satutambah1";
+char ssid[] = "punya saya";
+char pass[] = "12345678";
 
 // ================= KONFIGURASI WAKTU NTP (WIB = GMT+7) =================
 const char* ntpServer = "pool.ntp.org";
@@ -39,20 +39,28 @@ const long  gmtOffset_sec = 7 * 3600;     // UTC +7 (WIB)
 const int   daylightOffset_sec = 0;
 
 // ================= KONFIGURASI PIN =================
-const int relay = 6;         // Relay Pompa di GPIO7
-const int soilmoisture = 4;  // AOut Sensor Tanah di GPIO2
+const int relay = 7;         // Relay Pompa di GPIO7
+const int soilmoisture = 2;  // AOut Sensor Tanah di GPIO2
 
 // ================= VARIABEL SISTEM =================
 BlynkTimer timer;
 float persen = 0.0;
 bool isAutoMode = true;       // true = AUTO, false = MANUAL (dikontrol dari Blynk V1)
-bool manualPumpState = false; // Status pompa saat mode MANUAL (dikontrol dari Blynk V2)
+bool manualPumpState = false; // Status pompa saat mode MANUkm AL (dikontrol dari Blynk V2)
 bool isPumping = false;       // Status relay fisik saat ini
+bool isSoilDry = false;       // Status kekeringan tanah (dengan hysteresis)
 
 // Jadwal Siram Otomatis (Format 24 jam)
 const int JADWAL_PAGI_JAM = 7;      // 07:00 Pagi
 const int JADWAL_SORE_JAM = 17;     // 17:00 Sore
 const int DURASI_SIRAM_DETIK = 10;   // Durasi menyiram sesuai jadwal (detik)
+
+// Pengaturan Filter & Hysteresis Sensor Tanah
+const int JUMLAH_SAMPEL = 20;         // Jumlah pembacaan ADC per detik untuk rata-rata
+const float BATAS_KERING = 45.0;      // Pompa NYALA jika kelembapan < 45%
+const float BATAS_LEMBAP = 55.0;      // Pompa MATI jika kelembapan > 55%
+const float ADC_KERING = 4095.0;      // Nilai ADC saat kering (0% kelembapan)
+const float ADC_BASAH = 0.0;          // Nilai ADC saat basah penuh (100% kelembapan)
 
 // ================= KONTROL RELAY =================
 // Menggunakan mode Open-Drain (OUTPUT+LOW untuk NYALA, INPUT/High-Z untuk MATI)
@@ -101,16 +109,46 @@ BLYNK_CONNECTED() {
 
 // ================= LOOP KONTROL & UPDATE TAMPILAN OLED =================
 void processSystem() {
-  // 1. Baca Sensor Kelembapan Tanah (ADC 12-bit: 0 - 4095)
-  float soil = analogRead(soilmoisture);
-  persen = (soil / 4095.0) * 100.0;
+  // 1. Baca Sensor Kelembapan Tanah dengan rata-rata 20 sampel (ADC 12-bit: 0 - 4095)
+  long totalSoil = 0;
+  int rawSoil = 0;
+  int minSoil = 4095;
+  int maxSoil = 0;
+  for (int i = 0; i < JUMLAH_SAMPEL; i++) {
+    rawSoil = analogRead(soilmoisture);
+    totalSoil += rawSoil;
+    if (rawSoil < minSoil) minSoil = rawSoil;
+    if (rawSoil > maxSoil) maxSoil = rawSoil;
+    delay(2);
+  }
+  float soil = totalSoil / (float)JUMLAH_SAMPEL;
+  float volt = (soil / 4095.0) * 3.3;
+  // Sensor garpu bersifat terbalik: ADC tinggi (4095) = KERING (0%), ADC rendah (0) = BASAH (100%)
+  persen = ((ADC_KERING - soil) / (ADC_KERING - ADC_BASAH)) * 100.0;
+  persen = constrain(persen, 0.0, 100.0);
 
-  // Tampilkan nilai sensor ke Serial Monitor
-  Serial.print("ADC Tanah: ");
-  Serial.print(soil);
-  Serial.print(" | Persen: ");
-  Serial.print(persen);
-  Serial.println("%");
+  // Update status tanah dengan hysteresis (mencegah pompa cetak-cetek di perbatasan)
+  if (persen < BATAS_KERING) {
+    isSoilDry = true;
+  } else if (persen > BATAS_LEMBAP) {
+    isSoilDry = false;
+  }
+
+  // Tampilkan detail input mentah & hasil olahan sensor ke Serial Monitor
+  Serial.print("Input Sensor (Raw): ");
+  Serial.print(rawSoil);
+  Serial.print(" [Min: ");
+  Serial.print(minSoil);
+  Serial.print(", Max: ");
+  Serial.print(maxSoil);
+  Serial.print("] | Avg ADC: ");
+  Serial.print(soil, 1);
+  Serial.print(" | Volt: ");
+  Serial.print(volt, 2);
+  Serial.print("V | Persen: ");
+  Serial.print(persen, 1);
+  Serial.print("% | Status: ");
+  Serial.println(isSoilDry ? "KERING" : "LEMBAP");
 
   // Kirim data ke Blynk
   Blynk.virtualWrite(V3, soil);
@@ -135,15 +173,10 @@ void processSystem() {
     // A. Cek Jadwal Waktu (Pagi 07:00 atau Sore 17:00 di menit ke-0)
     bool isScheduleTime = (currentHour == JADWAL_PAGI_JAM || currentHour == JADWAL_SORE_JAM) && (currentMin == 0);
     
-    if (isScheduleTime && currentSec < DURASI_SIRAM_DETIK) {
+    // Nyala jika masuk jadwal 10 detik ATAU tanah dalam status kering (hysteresis < 45% s/d > 55%)
+    if ((isScheduleTime && currentSec < DURASI_SIRAM_DETIK) || isSoilDry) {
       setPump(true);
-    } 
-    // B. Cek Sensor Kelembapan Tanah (Jika tanah kering < 50%)
-    else if (persen < 50.0) {
-      setPump(true);
-    } 
-    // C. Jika tanah cukup lembap dan bukan waktu jadwal
-    else {
+    } else {
       setPump(false);
     }
   } else {
@@ -181,7 +214,7 @@ void processSystem() {
   // Baris 1 Zona Biru: Status Tanah & Persentase
   oled.setCursor(2, 20);
   oled.print("Tanah: ");
-  if (persen < 50.0) {
+  if (isSoilDry) {
     oled.print("KERING (");
   } else {
     oled.print("LEMBAP (");
