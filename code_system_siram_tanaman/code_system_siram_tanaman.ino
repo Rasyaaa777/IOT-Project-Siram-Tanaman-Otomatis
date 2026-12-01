@@ -8,7 +8,7 @@
 // 5. Jadwal Otomatis Internet: 07:00 Pagi & 17:00 Sore
 
 #define BLYNK_TEMPLATE_ID "TMPL6BgWagWjB"
-#define BLYNK_TEMPLATE_NAME ""
+#define BLYNK_TEMPLATE_NAME "Quickstart Template"
 #define BLYNK_AUTH_TOKEN "7yYsPh7ayIHAAdw6PCBOwXwMRQyvv711"
 
 #define BLYNK_PRINT Serial
@@ -30,8 +30,8 @@ Adafruit_SSD1306 oled(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ================= KREDENSIAL WIFI =================
 char auth[] = BLYNK_AUTH_TOKEN;
-char ssid[] = "punya saya";
-char pass[] = "12345678";
+char ssid[] = "rumah";
+char pass[] = "satutambah1";
 
 // ================= KONFIGURASI WAKTU NTP (WIB = GMT+7) =================
 const char* ntpServer = "pool.ntp.org";
