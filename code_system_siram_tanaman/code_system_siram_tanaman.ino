@@ -30,8 +30,8 @@ Adafruit_SSD1306 oled(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ================= KREDENSIAL WIFI =================
 char auth[] = BLYNK_AUTH_TOKEN;
-char ssid[] = "rumah";
-char pass[] = "satutambah1";
+char ssid[] = "punya saya";
+char pass[] = "12345678";
 
 // ================= KONFIGURASI WAKTU NTP (WIB = GMT+7) =================
 const char* ntpServer = "pool.ntp.org";
